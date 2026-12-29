@@ -1,75 +1,41 @@
 #!/usr/bin/env bash
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+client_url="https://raw.githubusercontent.com/l1ngth6/serverstatus-installer/main/ssr-client.sh"
+client_unit="/etc/systemd/system/ssr-client.service"
+legacy_unit="/etc/systemd/system/stat_client.service"
 
-pause() {
-  read -r -p "按回车继续..." _
-}
+if [[ -f /etc/alpine-release ]]; then
+  echo "Alpine 暂不支持此探针客户端，ssr-client.sh 需要 systemd。"
+  exit 1
+fi
+if ! command -v curl >/dev/null 2>&1; then
+  echo "缺少 curl，请先安装 curl 和 ca-certificates。"
+  exit 1
+fi
 
-download_status_script() {
-  if ! command -v wget >/dev/null 2>&1; then
-    echo "缺少 wget，请先安装 wget 和 ca-certificates。"
-    return 1
-  fi
-  if ! wget -T 30 -t 2 -qO "$1" \
-    'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/status.sh' \
-    || [[ ! -s "$1" ]] || ! bash -n "$1"; then
-    echo "下载失败或脚本无效，已取消；请检查网络及 ca-certificates。"
-    return 1
-  fi
-}
+# 无参数时，ssr-client.sh 会自动选择首次安装或管理菜单。
+args=()
+installed=false
+if [[ -f "$client_unit" ]]; then
+  installed=true
+elif [[ -f "$legacy_unit" ]]; then
+  read -r -p "检测到旧版 stat_client.service，是否迁移到 ssr-client.service？[y/N]: " migrate || exit 0
+  [[ "$migrate" =~ ^[Yy]$ ]] || exit 0
+  args=(migrate)
+fi
 
-status_menu() (
-  if [[ -f /etc/alpine-release ]]; then
-    echo "Alpine 暂不支持探针安装和卸载，上游安装脚本依赖 systemd。"
-    return 0
-  fi
-  local status_script status_choice uninstall_first
-  status_script="$(mktemp /tmp/serverstatus.XXXXXX)" || return 1
-  trap 'rm -f "$status_script"' EXIT
-  cd "$script_dir" || return 1
-  while true; do
-    clear
-    cat <<'EOF'
-探针相关
-1) 安装 服务端
-2) 安装 客户端（可选卸载）
-3) 卸载 客户端
-0) 返回
-EOF
-    read -r -p "请选择: " status_choice || return 0
-    case "$status_choice" in
-      1)
-        download_status_script "$status_script" && bash "$status_script" -i -s
-        pause || return 0
-        ;;
-      2)
-        if download_status_script "$status_script"; then
-          read -r -p "是否先卸载已有客户端？[y/N]: " uninstall_first || return 0
-          if [[ "$uninstall_first" =~ ^[Yy]$ ]]; then
-            if ! bash "$status_script" -un -c; then
-              echo "客户端卸载失败，已取消后续安装。"
-              pause || return 0
-              continue
-            fi
-          fi
-          bash "$status_script" -i -c
-        fi
-        pause || return 0
-        ;;
-      3)
-        download_status_script "$status_script" && bash "$status_script" -un -c
-        pause || return 0
-        ;;
-      0)
-        break
-        ;;
-      *)
-        echo "无效选择"
-        pause || return 0
-        ;;
-    esac
-  done
-)
+client_script="$(mktemp /tmp/ssr-client.XXXXXXXX)" || exit 1
+trap 'rm -f "$client_script"' EXIT
+if ! curl -q --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 \
+    --retry 1 -fsSL -o "$client_script" "$client_url" \
+    || [[ ! -s "$client_script" ]] || ! bash -n "$client_script"; then
+  echo "下载 ssr-client.sh 失败或脚本无效，请检查网络及 ca-certificates。"
+  exit 1
+fi
 
-status_menu
+bash "$client_script" "${args[@]}" || exit $?
+
+# 安装、迁移或卸载后保留结果，直接退出管理菜单时不暂停。
+if [[ -t 0 && ( "$installed" == false || ! -f "$client_unit" ) ]]; then
+  read -r -p "按回车继续..." _ || exit 0
+fi

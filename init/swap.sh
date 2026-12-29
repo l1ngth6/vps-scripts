@@ -128,6 +128,17 @@ set_swappiness(){
     fi
 }
 
+show_swap_menu(){
+    clear
+    echo -e "———————————————————————————————————————"
+    echo -e "${Green}Linux VPS一键添加/删除swap脚本${Font}"
+    echo -e "${Green}1、添加swap${Font}"
+    echo -e "${Green}2、删除swap${Font}"
+    echo -e "${Green}3、修改换页倾向(vm.swappiness)${Font}"
+    echo -e "${Green}0、返回${Font}"
+    echo -e "———————————————————————————————————————"
+}
+
 #开始菜单
 main(){
     root_need
@@ -144,15 +155,8 @@ main(){
         return 1
     fi
 
+    show_swap_menu
     while true; do
-        clear
-        echo -e "———————————————————————————————————————"
-        echo -e "${Green}Linux VPS一键添加/删除swap脚本${Font}"
-        echo -e "${Green}1、添加swap${Font}"
-        echo -e "${Green}2、删除swap${Font}"
-        echo -e "${Green}3、修改换页倾向(vm.swappiness)${Font}"
-        echo -e "${Green}0、完成并返回初始化菜单${Font}"
-        echo -e "———————————————————————————————————————"
         if ! read -r -p "请输入数字 [0-3]:" num; then
             return 0
         fi
@@ -160,24 +164,26 @@ main(){
         case "$num" in
         1)
             add_swap
-            pause || return 0
             ;;
         2)
             del_swap
-            pause || return 0
             ;;
         3)
             set_swappiness
-            pause || return 0
             ;;
         0)
-            return
+            return 0
+            ;;
+        '')
+            continue
             ;;
         *)
             echo -e "${Green}请输入正确数字 [0-3]${Font}"
-            pause || return 0
+            continue
             ;;
         esac
+        pause || return 0
+        show_swap_menu
     done
 }
 main

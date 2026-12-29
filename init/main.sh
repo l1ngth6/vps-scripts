@@ -60,10 +60,6 @@ bbrfq() {
   return 1
 }
 
-status_menu() {
-  bash "$script_dir/serverstatus.sh"
-}
-
 download_and_run_script() (
   local script_name="$1"
   local remote_url="$2"
@@ -90,24 +86,38 @@ download_and_run_script() (
 
 run_local_or_remote() {
   local script_name="$1"
-  local local_path="$2"
-  local remote_url="$3"
+  local local_path="$script_dir/$script_name"
+  local pull_remote failed=false
 
-  local pull_remote
-  read -r -p "是否从远程拉取最新脚本后执行？[y/N]: " pull_remote || return 0
-  if [[ "$pull_remote" =~ ^[Yy]$ ]]; then
-    download_and_run_script "$script_name" "$remote_url"
+  if [[ "$2" == *r || ! -f "$local_path" ]]; then
+    if [[ ! -f "$local_path" ]]; then
+      echo "未找到本地脚本 $script_name。"
+    fi
+    read -r -p "是否下载并执行远程最新版 $script_name？[y/N]: " pull_remote || return 1
+    [[ "$pull_remote" =~ ^[Yy]$ ]] || return 0
+    download_and_run_script "$script_name" "$repo_base_url/$script_name" || failed=true
   else
-    bash "$local_path"
+    bash "$local_path" || failed=true
+  fi
+
+  # swap 子菜单已展示操作结果，正常返回时无需再次暂停。
+  if [[ "$failed" == true || "$script_name" == use-sshkey.sh ]]; then
+    pause
   fi
 }
 
-run_use_sshkey() {
-  run_local_or_remote "use-sshkey.sh" "$script_dir/use-sshkey.sh" "$repo_base_url/use-sshkey.sh"
-}
+show_main_menu() {
+  clear
+  cat <<'EOF'
+初始化脚本菜单
+1) 开启 BBR+FQ
+2) ServerStatus 探针客户端
+3) 配置 SSH 公钥
+4) 管理 swap
+0) 退出
 
-run_swap() {
-  run_local_or_remote "swap.sh" "$script_dir/swap.sh" "$repo_base_url/swap.sh"
+输入 3r 或 4r 可运行对应的远程最新版
+EOF
 }
 
 main_menu() {
@@ -116,16 +126,8 @@ main_menu() {
     return 1
   fi
   local choice
+  show_main_menu
   while true; do
-    clear
-    cat <<'EOF'
-初始化脚本菜单
-1) 开启 BBR+FQ
-2) 探针相关
-3) 运行 use-sshkey.sh
-4) 运行 swap.sh
-0) 退出
-EOF
     read -r -p "请选择: " choice || return 0
     case "$choice" in
       1)
@@ -133,27 +135,28 @@ EOF
         pause || return 0
         ;;
       2)
-        status_menu
-        if [[ -f /etc/alpine-release ]]; then
+        if ! bash "$script_dir/serverstatus.sh"; then
           pause || return 0
         fi
         ;;
-      3)
-        run_use_sshkey
-        pause || return 0
+      3|3r)
+        run_local_or_remote "use-sshkey.sh" "$choice" || return 0
         ;;
-      4)
-        run_swap
-        pause || return 0
+      4|4r)
+        run_local_or_remote "swap.sh" "$choice" || return 0
         ;;
       0)
-        exit 0
+        return 0
+        ;;
+      '')
+        continue
         ;;
       *)
         echo "无效选择"
-        pause || return 0
+        continue
         ;;
     esac
+    show_main_menu
   done
 }
 
